@@ -24,24 +24,51 @@ Use a fresh virtual environment. If upgrading an existing environment, uninstall
 Smilo offers two distinct ways to interact with the emotion detection model:
 
 ### 1. Web Interface (Recommended)
-Run a beautifully designed web app powered by Gradio. This interface supports photo uploads and webcam snapshots.
+Run the local FastAPI server from the project root.
+
 ```bash
 python app.py
 ```
-*After running, click the local link (e.g. `http://127.0.0.1:XXXX`) in your terminal to open it in your browser.*
 
-### 2. Desktop Application
-Run the classic desktop script. This will instantly launch a video window using your webcam feed, drawing tracking boxes and emotion labels on the largest detected face.
+Open [Smilo](http://127.0.0.1:7860) in your browser. Press Ctrl+C in the
+terminal to shut down the server.
+
+- **Start camera** requests camera access and analyzes live frames. **Stop camera**
+  releases the camera and clears the display. **Snapshot** releases the camera
+  and keeps the last analyzed frame visible until you clear or replace it.
+- **Upload photo** processes one image. When multiple faces appear, select a
+  face number to see its scores. The selected box is mint green.
+- **Count live predictions** counts each face per analyzed frame, including
+  uncertain results. Counts remain in browser memory across camera restarts.
+  Reset, disable counting or reload to clear them. They do not count unique people.
+
+Frames travel to the local server through a WebSocket. Smilo does not save images
+or video to disk. The server listens only on the loopback address.
+
+### 2. Desktop application
+
 ```bash
 python main.py
 ```
-*Press `q` or click the 'X' button on the video window to quit.*
 
-## 🧠 Model & Architecture
+The desktop window shows a box, expression and score for each detected face.
+Press `q` or close the window to release the webcam.
 
-- **Face Detection:** Uses OpenCV's optimized Haar Cascades for rapid and highly-efficient face tracking. 
-- **Emotion Recognition:** A custom 3-layer Convolutional Neural Network (CNN) built with PyTorch, trained on 128x128 resolution RGB images.
-- **Desktop processing** runs face detection and classification every other frame and reuses the last result in between. Both interfaces select the largest face.
+## Interpreting results
+
+OpenCV detects frontal faces. The original CNN is the default classifier.
+Both interfaces smooth live scores using 35% current and 65% previous scores
+when boxes overlap. Desktop detection runs every other frame. Face numbers
+are temporary and may change after motion, occlusion or missed detections.
+
+Scores are softmax outputs, not calibrated probabilities. A top score below
+55% displays as uncertain. This cutoff is a display heuristic. Facial
+expressions cannot establish a person's feelings or intentions.
+
+## Optimized inference and deployment
+
+See the [runtime guide](DEPLOYMENT.md) for ONNX export, CPU benchmarks,
+local settings and the browser-only Hugging Face Spaces build.
 
 ## Dataset and training
 
