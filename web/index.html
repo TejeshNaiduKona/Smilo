@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,"><title>Smilo · Expression studio</title>
+<link rel="stylesheet" href="/style.css"><script defer src="/studio.js"></script>
+</head><body>
+<svg class="defs" xmlns="http://www.w3.org/2000/svg">
+<symbol id="cam" viewBox="0 0 24 24"><rect x="2" y="5" width="14" height="14" rx="3"/><path d="M16 10l6-4v12l-6-4"/></symbol>
+<symbol id="up" viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M3 15v4q0 2 2 2h14q2 0 2-2v-4"/></symbol>
+<symbol id="shot" viewBox="0 0 24 24"><path d="M3 7h4l2-3h6l2 3h4q1 0 1 2v10q0 1-2 1H4q-2 0-2-2V9q0-2 1-2Z"/><circle cx="12" cy="13" r="4"/></symbol>
+</svg>
+<header><div><strong><svg viewBox="0 0 36 36"><rect width="36" height="36" rx="12" fill="#6146ed"/><path d="M10 20q8 13 16 0M13 12v2m10-2v2" stroke="white" stroke-width="3" fill="none" stroke-linecap="round"/></svg>Smilo</strong><span class="local"><i></i>Local processing</span></div></header>
+<main>
+<h1>Expression studio</h1>
+<p>Explore facial expressions with a live camera or a photo.</p>
+<div class="layout">
+<section class="viewer">
+<div class="screen">
+<div class="corners"></div>
+<div id="empty">
+<svg viewBox="0 0 240 165" width="218" aria-hidden="true">
+<defs><radialGradient id="ball" cx=".32" cy=".2" r=".85"><stop stop-color="#e5ddff"/><stop offset=".65" stop-color="#b29aff"/><stop offset="1" stop-color="#7857ed"/></radialGradient></defs>
+<ellipse cx="120" cy="151" rx="49" ry="6" fill="#0d0b21" opacity=".45"/>
+<g transform="rotate(-10 120 78)"><circle cx="120" cy="78" r="62" fill="url(#ball)"/>
+<path d="M101 59v10m38-10v10M93 89q26 37 54 0" stroke="#261d51" stroke-width="8" stroke-linecap="round" fill="none"/></g>
+<path fill="#fdd587" d="M48 20q1 18 16 19-15 1-16 19-2-18-16-19 14-1 16-19M192 96q1 12 12 13-11 1-12 14-1-13-12-14 11-1 12-13"/>
+<circle cx="190" cy="37" r="5" fill="#95e5cd"/><circle cx="45" cy="105" r="4" fill="#9587f6"/></svg>
+<h2>Camera is off</h2><p>Start your camera or upload an image</p></div>
+<video muted playsinline hidden></video><canvas id="view" hidden></canvas>
+<span id="badge" hidden></span>
+</div>
+<div class="controls">
+<button id="start" class="primary"><svg><use href="#cam"/></svg>Start camera</button>
+<button id="stop" hidden>■ &nbsp; Stop camera</button>
+<button id="snapshot" hidden><svg><use href="#shot"/></svg>Snapshot</button>
+<button id="upload"><svg><use href="#up"/></svg>Upload photo</button>
+<input type="file" id="file" accept="image/*" hidden>
+<button id="clear" hidden>Clear</button>
+</div>
+<p id="error" role="alert"></p>
+</section>
+<section class="results">
+<div class="title"><h2>Expression scores</h2><select id="face" aria-label="Selected face" hidden></select></div>
+<div class="prediction"><b id="label">Waiting for a face</b><span id="score">—</span></div>
+<div id="bars"></div>
+<p class="hint">Scores below 55% are marked uncertain.</p>
+</section>
+</div>
+<section class="summary"><div class="title"><h2>Session summary</h2><label>Count live predictions <input id="count" type="checkbox"></label></div>
+<div id="stats" hidden><p id="totals"></p><button id="reset">Reset counts</button></div></section>
+<footer>Model scores describe visible expressions. They can be wrong and don’t tell you how someone feels. Frames stay on this computer.</footer>
+</main></body></html>
