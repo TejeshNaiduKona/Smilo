@@ -1,5 +1,8 @@
 """Build reproducible, disjoint ImageFolder datasets without changing raw files."""
 from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
+import random
+from torch.utils.data import Subset
 from hashlib import sha256
 from pathlib import Path
 
@@ -11,10 +14,13 @@ def clean_splits(root="data"):
     root = Path(root)
     splits = {"train": set(), "validation": set()}
     groups = defaultdict(list)
-    for split in splits:
-        for path in sorted((root / split).glob("*/*")):
-            if path.is_file() and is_image_file(str(path)):
-                groups[sha256(path.read_bytes()).digest()].append((split, path))
+    files = [(split, path) for split in splits
+             for path in sorted((root / split).glob("*/*"))
+             if is_image_file(str(path)) and path.is_file()]
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        hashes = pool.map(lambda item: sha256(item[1].read_bytes()).digest(), files)
+        for digest, item in zip(hashes, files):
+            groups[digest].append(item)
 
     conflicts = []
     duplicates = []
@@ -40,6 +46,21 @@ def load_datasets(root="data", transform=None):
     if train.class_to_idx != validation.class_to_idx:
         raise ValueError("Training and validation classes differ")
     return train, validation
+
+
+def partition(dataset):
+    """Reserve half of each cleaned validation class for final evaluation."""
+    rng = random.Random(42)
+    validation, test = [], []
+    for label in range(len(dataset.classes)):
+        indices = [i for i, y in enumerate(dataset.targets) if y == label]
+        if len(indices) < 2:
+            raise ValueError("Each class needs at least two held-out images")
+        rng.shuffle(indices)
+        midpoint = len(indices) // 2
+        validation.extend(indices[:midpoint])
+        test.extend(indices[midpoint:])
+    return Subset(dataset, validation), Subset(dataset, test)
 
 
 if __name__ == "__main__":

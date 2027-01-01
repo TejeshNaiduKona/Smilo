@@ -1,9 +1,10 @@
+import os
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
 import pickle
 from pathlib import Path
-from torchvision import transforms
+from torchvision import transforms, models
 
 import numpy as np
 from PIL import Image
@@ -40,9 +41,38 @@ class FaceClassifier(nn.Module):
 
 
 
+MOBILE_TRANSFORM = transforms.Compose([
+    transforms.Resize((96, 96)),
+    transforms.ToTensor(),
+    transforms.Normalize((0.485, 0.456, 0.406), (0.229, 0.224, 0.225)),
+])
+
+
+def mobile_model(classes, pretrained=False):
+    weights = models.MobileNet_V3_Small_Weights.DEFAULT if pretrained else None
+    net = models.mobilenet_v3_small(weights=weights)
+    net.features.requires_grad_(False)
+    net.classifier = nn.Sequential(
+        nn.BatchNorm1d(576), nn.Dropout(0.25), nn.Linear(576, 256),
+        nn.ReLU(), nn.Dropout(0.3), nn.Linear(256, classes)
+    )
+    return net
+
+
 class EmotionPredictor:
-    def __init__(self):
+    def __init__(self, checkpoint=None):
         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+
+        if checkpoint is None:
+            checkpoint = os.getenv("SMILO_CHECKPOINT")
+        if checkpoint:
+            saved = torch.load(checkpoint, map_location="cpu", weights_only=True)
+            self.classes = saved["classes"]
+            self.model = mobile_model(len(self.classes))
+            self.model.load_state_dict(saved["state"])
+            self.model.to(self.device).eval()
+            self.transform = MOBILE_TRANSFORM
+            return
 
         with open(BASE_DIR / "classes.pkl", "rb") as f:
             self.classes = pickle.load(f)
