@@ -1,73 +1,87 @@
-import gradio as gr
+"""Local browser UI. One connection per camera session or uploaded image."""
+import asyncio
+import io
+import os
+from pathlib import Path
+
 import cv2
 import numpy as np
+import uvicorn
 from PIL import Image
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi.staticfiles import StaticFiles
+from starlette.concurrency import run_in_threadpool
 
-from vision import FacePipeline, annotate
+from vision import FacePipeline, Tracker
 
+PORT = int(os.getenv("SMILO_PORT", "7860"))
+ORIGINS = {f"http://{host}:{PORT}" for host in ("localhost", "127.0.0.1")}
+MAX_BYTES = 3_000_000
 pipeline = FacePipeline()
+app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
 
-def predict_emotion(image):
-    if image is None:
-        return None, "No image provided"
-    if isinstance(image, Image.Image):
-        image = image.convert("RGB")
-    rgb = np.asarray(image)
-    if rgb.ndim == 2:
-        rgb = cv2.cvtColor(rgb, cv2.COLOR_GRAY2RGB)
-    frame = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
-    face = pipeline.detect(frame)
-    if face is None:
-        return rgb, "No face detected"
-    annotate(frame, face)
-    return cv2.cvtColor(frame, cv2.COLOR_BGR2RGB), f"Detected emotion: {face[-1]}"
+@app.middleware("http")
+async def browser_policy(request, call_next):
+    response = await call_next(request)
+    response.headers.update({
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+        "Referrer-Policy": "no-referrer",
+        "Permissions-Policy": "camera=(self), microphone=(), geolocation=()",
+        "Content-Security-Policy": "default-src 'self'; img-src 'self' data:; "
+            "style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; "
+            "connect-src 'self' ws://localhost:%d ws://127.0.0.1:%d" % (PORT, PORT),
+    })
+    return response
 
 
-# Create Gradio interface
-with gr.Blocks(title="Smilo😃 - Real-Time Emotion Detection") as demo:
-    gr.HTML("""
-    <div style="background: linear-gradient(90deg, #FF9933 0%, #D0B264 50%, #469F93 100%); 
-                padding: 40px; 
-                border-radius: 12px; 
-                text-align: center; 
-                color: white; 
-                font-family: 'Helvetica Neue', Arial, sans-serif;
-                margin-bottom: 20px;">
-        <h1 style="color: white; margin: 0; margin-bottom: 10px; font-weight: 900; font-size: 3.5em; display: flex; align-items: center; justify-content: center; gap: 10px;">
-            Smilo <span style="font-size: 0.9em;">😃</span>
-        </h1>
-        <p style="color: #f0f0f0; font-size: 1.2em; margin: 0; font-weight: 400; letter-spacing: 0.5px;">Real-Time Emotion Detection powered by PyTorch</p>
-    </div>
-    """)
-    
-    with gr.Row():
-        with gr.Column():
-            image_input = gr.Image(
-                label="Input Image",
-                type="pil",
-                sources=["upload", "webcam"]
-            )
-            submit_btn = gr.Button("Predict Emotion", variant="primary")
-        
-        with gr.Column():
-            image_output = gr.Image(label="Annotated Image")
-            emotion_output = gr.Textbox(label="Prediction Result", interactive=False)
-    
-    # Connect the function to the button
-    submit_btn.click(
-        fn=predict_emotion,
-        inputs=[image_input],
-        outputs=[image_output, emotion_output]
-    )
-    
-    # Also run prediction when image is uploaded
-    image_input.change(
-        fn=predict_emotion,
-        inputs=[image_input],
-        outputs=[image_output, emotion_output]
-    )
+@app.get("/health")
+def health():
+    return {"status": "ok", "engine": type(pipeline.predictor).__name__}
 
+
+def classify(data, tracker):
+    if not data or len(data) > MAX_BYTES:
+        raise ValueError("Invalid frame size")
+    try:
+        with Image.open(io.BytesIO(data), formats=["JPEG"]) as image:
+            if max(image.size) > 1600:
+                raise ValueError("Frame dimensions exceed limit")
+            frame = cv2.cvtColor(np.asarray(image.convert("RGB")), cv2.COLOR_RGB2BGR)
+    except (OSError, Image.DecompressionBombError) as exc:
+        raise ValueError("Invalid JPEG") from exc
+    return pipeline.detect(frame, tracker)
+
+
+@app.websocket("/frames")
+async def frames(socket: WebSocket):
+    origin = socket.headers.get("origin")
+    if origin not in ORIGINS or origin != f"http://{socket.headers.get('host')}":
+        await socket.close()
+        return
+    await socket.accept()
+    tracker = Tracker()
+    try:
+        while True:
+            message = await asyncio.wait_for(socket.receive(), timeout=60)
+            if message["type"] == "websocket.disconnect":
+                return
+            data = message.get("bytes")
+            try:
+                faces = await run_in_threadpool(classify, data, tracker)
+            except (cv2.error, ValueError):
+                await socket.close(code=1003)
+                return
+            await socket.send_json(faces)
+    except asyncio.TimeoutError:
+        await socket.close(code=1001)
+    except WebSocketDisconnect:
+        pass
+
+
+app.mount("/", StaticFiles(directory=Path(__file__).parent / "web", html=True))
 
 if __name__ == "__main__":
-    demo.launch()
+    uvicorn.run(app, host="127.0.0.1", port=PORT, ws_max_size=MAX_BYTES,
+                ws_max_queue=1, ws_per_message_deflate=False, access_log=False)

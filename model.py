@@ -86,8 +86,13 @@ class EmotionPredictor:
         self.transform = IMAGE_TRANSFORM
 
     @torch.inference_mode()
+    def scores(self, crops):
+        batches = []
+        for i in range(0, len(crops), 8):
+            images = [self.transform(Image.fromarray(c)) for c in crops[i:i+8]]
+            logits = self.model(torch.stack(images).to(self.device))
+            batches.append(logits.softmax(1).cpu().numpy())
+        return np.concatenate(batches)
+
     def predict(self, image_np: np.ndarray) -> str:
-        img = Image.fromarray(image_np)
-        tensor = self.transform(img).unsqueeze(0).to(self.device)
-        output = self.model(tensor)
-        return self.classes[output.argmax(1).item()]
+        return self.classes[self.scores([image_np])[0].argmax()]
